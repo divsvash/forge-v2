@@ -220,6 +220,70 @@ class TestParser(unittest.TestCase):
         self.assertIn("github_operator", buf.getvalue())
 
 
+class TestReportCommand(unittest.TestCase):
+    """forge report / --learn, against a real temp memory db and a stubbed forge."""
+
+    def setUp(self):
+        import memory
+        self._t = TemporaryDirectory()
+        self.db = Path(self._t.name) / "m.db"
+        self._ws = TemporaryDirectory()
+        self.memory = memory
+        self._patch = patch.object(memory, "DB_PATH", self.db)
+        self._patch.start()
+        self.pid = memory.get_or_create_project(Path(self._ws.name))
+        self.stub = SimpleNamespace(get_project_id=lambda: self.pid)
+
+    def tearDown(self):
+        self._patch.stop()
+        self._t.cleanup()
+        self._ws.cleanup()
+
+    def _save_bad_runs(self, n=8):
+        for i in range(n):
+            self.memory.save_run(self.pid, {
+                "run_id": f"r{i}", "task": "t", "model": "m", "started_at": float(i),
+                "ended_at": i + 1.0, "tool_calls": [], "completion": {"success": False},
+                "final_status": "incomplete", "final_answer": "a", "steps_taken": 3,
+                "stalled": False, "error": None})
+
+    def _run(self, learn=False):
+        import io
+        from contextlib import redirect_stdout
+        args = SimpleNamespace(n=50, learn=learn, home=None, workspace=None, model=None)
+        buf = io.StringIO()
+        with patch.object(forge_cli, "_load_forge", return_value=self.stub), redirect_stdout(buf):
+            code = forge_cli.cmd_report(args)
+        return code, buf.getvalue()
+
+    def test_empty_history(self):
+        code, out = self._run()
+        self.assertEqual(code, 0)
+        self.assertIn("nothing to evaluate", out)
+
+    def test_report_without_learn_does_not_write_memory(self):
+        self._save_bad_runs()
+        code, out = self._run()
+        self.assertEqual(code, 0)
+        self.assertIn("Verified:        0%", out)
+        self.assertIn("--learn", out)
+        self.assertEqual(self.memory.recall(self.pid), [])
+
+    def test_learn_stores_lesson_as_assumption(self):
+        self._save_bad_runs()
+        _, out = self._run(learn=True)
+        self.assertIn("Memory updated: 1 added", out)
+        [e] = self.memory.recall(self.pid)
+        self.assertEqual(e.kind, "assumption")
+        self.assertIn("LESSON[unverified]", e.content)
+
+    def test_learn_twice_reports_nothing_to_change(self):
+        self._save_bad_runs()
+        self._run(learn=True)
+        _, out = self._run(learn=True)
+        self.assertIn("Memory updated: 1 unchanged", out)
+
+
 class TestMissingDependency(unittest.TestCase):
     """Regression: with `requests` absent, the CLI (doctor included) crashed with a traceback."""
 
@@ -282,6 +346,19 @@ class TestCliSubprocess(unittest.TestCase):
             r = self._run("runs", *flags)
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertIn("no runs recorded yet", r.stdout)
+
+    def test_selftest_runs_builtin_cases_without_a_model(self):
+        with TemporaryDirectory() as t:
+            r = self._run("selftest", "--home", f"{t}/h", "--workspace", f"{t}/w")
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertIn("[PASS] inspect_single_file", r.stdout)
+            self.assertIn("3/3 cases passed", r.stdout)
+
+    def test_report_on_fresh_install(self):
+        with TemporaryDirectory() as t:
+            r = self._run("report", "--home", f"{t}/h", "--workspace", f"{t}/w")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn("nothing to evaluate", r.stdout)
 
     def test_unknown_mode_exit_code_2(self):
         with TemporaryDirectory() as t:

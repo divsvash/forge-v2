@@ -39,6 +39,7 @@ py-modules = [
     "run_record",
     "sandbox",
     "scheduler",
+    "selfeval",
     "transactions",
     "workflows",
 ]

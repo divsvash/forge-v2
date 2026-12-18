@@ -7,7 +7,7 @@ Runs `qwen2.5-coder:3b` through Ollama. A 3B model will happily tell you it fixe
 ## how a task runs
 
 1. `run_task(prompt)` derives a success definition up front: what evidence would prove this task is done (file listing, file contents, test result, command result).
-2. The model emits tool calls as JSON. Tools: `list_files`, `read_file`, `write_file`, `search_files`, `run_command`, `apply_change_with_test`, `remember`, `recall`. Each carries a schema and a risk tier.
+2. The model emits tool calls as JSON. Tools cover files (`list_files`, `read_file`, `write_file`, `search_files`), execution (`run_command`, `apply_change_with_test`), memory and run history, workflows, scheduled jobs, personalities, and git/GitHub (`git_*`, `create_pull_request`). Each carries a schema and a risk tier.
 3. Tool results are recorded as evidence in typed buckets. Failures count too: a failed test run is evidence, recorded separately, not discarded.
 4. The loop stops on verified completion, the step budget (20), or the stall detector (3 iterations with no new evidence).
 5. The final answer is grounded in the collected evidence. If completion wasn't verified, the answer is labeled `[INCOMPLETE - not verified]` with exactly what's missing, instead of a confident guess.
@@ -26,21 +26,55 @@ Runs `qwen2.5-coder:3b` through Ollama. A 3B model will happily tell you it fixe
 
 **An eval harness.** `eval_harness.py` defines reproducible task cases (real workspace, real tool execution, scripted model responses) and compares baseline vs candidate implementations. A change is only promotable with zero regressions; "same pass count but different failures" doesn't count.
 
-## run it
+## install
+
+Needs Python 3.10+ and [Ollama](https://ollama.com) with the model pulled. Docker is optional but is what gives you actual isolation for `run_command`.
 
 ```bash
-# needs python 3.10+, and ollama with the model pulled
 ollama pull qwen2.5-coder:3b
-pip install requests pytest
-python forge.py
+pip install .            # from a clone; adds the `forge` command
+pip install '.[cron]'    # optional: cron-style schedules
+forge doctor             # checks Python, Ollama, the model, Docker, paths
 ```
 
-Drop files into `workspace/` and type a task. Docker is optional but gives you the actually-isolated backend.
-
-Run the tests (60 of them, no live model needed):
+## use it
 
 ```bash
-python -m pytest
+forge init                          # creates ./workspace and ~/.forge
+forge run "list the files and read main.py"
+forge run "fix the failing test" --mode coding_agent
+forge chat                          # interactive loop
+forge modes                         # list personalities
+forge mode researcher               # set the active personality (persists)
+forge runs -n 5                     # recent runs from the structured log
+forge jobs tick                     # run scheduled jobs that are due
+```
+
+`forge run` exits **0 only when completion was verified**, `1` when it wasn't, `2` for bad usage and `3` for an environment problem (Ollama down, missing dependency), so it's usable in scripts and CI. To run scheduled jobs automatically, call `forge jobs tick` from cron or a systemd timer.
+
+Running from a source clone still works: `python forge.py` uses `../workspace` and keeps its data next to the code, as before.
+
+### configuration
+
+Flags win over environment variables, which win over defaults.
+
+| Setting | Flag | Env var | CLI default |
+|---|---|---|---|
+| Data dir (memory db, run records) | `--home` | `FORGE_HOME` | `~/.forge` |
+| Workspace (the only dir the agent touches) | `--workspace` | `FORGE_WORKSPACE` | `./workspace` |
+| Model | `--model` | `FORGE_MODEL` | `qwen2.5-coder:3b` |
+| Ollama URL | | `OLLAMA_HOST` | `http://localhost:11434` |
+
+## security
+
+Read [SECURITY.md](SECURITY.md) before pointing Forge at code you didn't write. Short version: with Docker, `run_command` is isolated; without it, it is guardrails only. The git tools run on your host, so `github_operator` mode is for workspaces you trust.
+
+## tests
+
+No live model needed:
+
+```bash
+python -m unittest discover
 ```
 
 ## what it doesn't do
@@ -48,4 +82,4 @@ python -m pytest
 - Completion checking is keyword heuristics (`define_success` matches words like "test" or "run" to evidence types). It works for the tasks it's built for; it's not a general judge.
 - The tool protocol is tolerant JSON parsing over free-text model output. A 3B model still malforms calls sometimes, and that burns steps.
 - The restricted-local fallback is guardrails, not a sandbox. On a machine without Docker, treat `run_command` output accordingly.
-- Single workspace, single model, no streaming. This is a harness for making one small model reliable, not a framework.
+- Beta: the CLI and config surface may still change. Single workspace per run, single model, no streaming. This is a harness for making one small model reliable, not a framework.

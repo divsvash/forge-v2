@@ -19,3 +19,7 @@ forge_before_main.py
 # Durable per-task run records (run_record.py). Local execution history,
 # not something to commit.
 /runs/
+
+build/
+dist/
+*.egg-info

@@ -20,7 +20,9 @@ from dataclasses import dataclass, field, asdict
 from pathlib import Path
 from typing import Any
 
-RUNS_DIR = Path(__file__).parent / "runs"
+import config as _config
+
+RUNS_DIR = _config.data_dir() / "runs"
 
 
 @dataclass

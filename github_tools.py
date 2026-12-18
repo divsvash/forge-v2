@@ -67,18 +67,51 @@ REPO_PATH: Optional[Path] = None
 # Internal helpers
 # ---------------------------------------------------------------------------
 
+# Git run by Forge executes on the HOST, outside the run_command sandbox, in
+# a directory the agent can write to. That makes .git/hooks/* and .git/config
+# attacker-controlled, so every git call is hardened:
+#   core.hooksPath=/dev/null  -> never run hooks (pre-commit, pre-push, post-checkout...)
+#   core.fsmonitor=false      -> never run a planted fsmonitor command on status/diff
+#   GIT_ALLOW_PROTOCOL        -> no ext::/fd:: transports (ext:: executes commands)
+#   GIT_TERMINAL_PROMPT=0     -> fail instead of hanging on a credential prompt
+# See SECURITY.md for the residual risk (other .git/config keys).
+_GIT_HARDENING = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"]
+_ALLOWED_PROTOCOLS = "https:http:ssh:git:file"
+
+
 def _run(args: list[str], cwd: Path, env: Optional[dict] = None,
          timeout: int = 30) -> tuple[int, str, str]:
     """Run a git command; return (returncode, stdout, stderr)."""
+    if args and args[0] == "git":
+        args = ["git", *_GIT_HARDENING, *args[1:]]
+    run_env = dict(env) if env else {**os.environ}
+    run_env.setdefault("GIT_ALLOW_PROTOCOL", _ALLOWED_PROTOCOLS)
+    run_env.setdefault("GIT_TERMINAL_PROMPT", "0")
     result = subprocess.run(
         args,
         cwd=str(cwd),
         capture_output=True,
         text=True,
         timeout=timeout,
-        env=env or {**os.environ},
+        env=run_env,
     )
     return result.returncode, result.stdout.strip(), result.stderr.strip()
+
+
+def _bad_ref(value: Optional[str], what: str) -> Optional[str]:
+    """
+    Reject values git would parse as an option or that can't be a ref/remote
+    name. Model output is untrusted: `--receive-pack=<cmd>` as a "remote" or
+    `--upload-pack=<cmd>` as a "url" is command execution.
+    Returns an error string, or None if the value is acceptable.
+    """
+    if not value or not isinstance(value, str):
+        return f"{what} must be a non-empty string"
+    if value.startswith("-"):
+        return f"{what} must not start with '-' (got {value!r})"
+    if any(ch.isspace() or ord(ch) < 32 or ch == "\x7f" for ch in value):
+        return f"{what} must not contain whitespace or control characters"
+    return None
 
 
 def _resolve(repo_path: Optional[Path]) -> Path:
@@ -192,9 +225,12 @@ def git_log(repo_path: Optional[Path] = None,
     """
     repo = _resolve(repo_path)
     fmt = "%H%x1f%an%x1f%ad%x1f%s"   # hash, author, date, subject
-    args = ["git", "log", f"-{n}", f"--format={fmt}", "--date=short"]
+    args = ["git", "log", f"-{int(n)}", f"--format={fmt}", "--date=short"]
     if branch:
-        args.append(branch)
+        problem = _bad_ref(branch, "branch")
+        if problem:
+            return [{"error": problem}]
+        args += [branch, "--"]   # "--" so the branch can never be read as a path
 
     rc, out, err = _run(args, cwd=repo)
     if rc != 0:
@@ -240,6 +276,9 @@ def git_checkout(name: str,
     Check out a branch. Pass create=True to create it (-b).
     """
     repo = _resolve(repo_path)
+    problem = _bad_ref(name, "branch name")
+    if problem:
+        return {"error": problem, "branch": name}
     args = ["git", "checkout"]
     if create:
         args.append("-b")
@@ -317,6 +356,12 @@ def git_push(remote: str = "origin",
     --force: fails if the remote has commits the local doesn't have).
     """
     repo = _resolve(repo_path)
+    for value, what in ((remote, "remote"), (branch, "branch")):
+        if value is None and what == "branch":
+            continue
+        problem = _bad_ref(value, what)
+        if problem:
+            return {"pushed": False, "error": problem, "remote": remote}
     args = ["git", "push", remote]
     if branch:
         args.append(branch)
@@ -344,8 +389,14 @@ def git_clone(url: str,
     Clone a repository. dest is a directory name relative to the
     parent of repo_path (or an absolute path). Returns the path cloned to.
     """
+    problem = _bad_ref(url, "url")
+    if problem is None and "::" in url:
+        problem = "transport-style urls (ext::, fd::, ...) are not allowed"
+    if problem:
+        return {"cloned": False, "error": problem, "url": url}
+
     # Determine where to clone.
-    base = _resolve(repo_path).parent if repo_path is not None or REPO_PATH is not None else Path.cwd()
+    base =_resolve(repo_path).parent if repo_path is not None or REPO_PATH is not None else Path.cwd()
     if dest:
         clone_to = Path(dest) if Path(dest).is_absolute() else base / dest
     else:
@@ -364,7 +415,7 @@ def git_clone(url: str,
         }
 
     rc, out, err = _run(
-        ["git", "clone", url, str(clone_to)],
+        ["git", "clone", "--", url, str(clone_to)],
         cwd=base,
         timeout=120,
     )

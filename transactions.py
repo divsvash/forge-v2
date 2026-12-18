@@ -33,6 +33,17 @@ from pathlib import Path
 from typing import Any
 
 
+def guard_git_dir(path: Path, workspace: Path) -> None:
+    """
+    Refuse writes anywhere under a `.git` directory. The workspace is
+    agent-writable but git runs on the host (github_tools.py): a planted
+    .git/hooks/* or .git/config is a path to host code execution. `path` must
+    already be resolved (so a symlink pointing into .git is caught too).
+    """
+    if ".git" in path.relative_to(workspace).parts:
+        raise ValueError("Writing inside .git is not allowed")
+
+
 def apply_change_with_test(
     workspace: Path,
     filename: str,
@@ -46,6 +57,7 @@ def apply_change_with_test(
 
     if not path.is_relative_to(workspace):
         raise ValueError("Access outside workspace is not allowed")
+    guard_git_dir(path, workspace)
 
     previous_existed = path.is_file()
     previous_content = path.read_text(encoding="utf-8") if previous_existed else None

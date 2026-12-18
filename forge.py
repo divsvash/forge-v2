@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 from dataclasses import dataclass
 
+import config as _config
 import sandbox
 import transactions
 import memory
@@ -21,7 +22,7 @@ evidence = []
 
 # ---------- WORKSPACE ----------
 
-WORKSPACE = Path(__file__).parent.parent / "workspace"
+WORKSPACE = _config.workspace_dir()
 
 # Point github_tools at the same workspace so git operations default to
 # the right directory. Tests override both via patch.object.
@@ -81,6 +82,7 @@ def write_file(filename, content):
 
     if not path.is_relative_to(WORKSPACE.resolve()):
         raise ValueError("Access outside workspace is not allowed")
+    transactions.guard_git_dir(path, WORKSPACE.resolve())
 
     path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -414,6 +416,7 @@ def create_pull_request_tool(title, body="", base="main", head=None, draft=False
 
 def search_files(query):
     matches = []
+    workspace_root = WORKSPACE.resolve()
 
     for root, dirs, files in os.walk(WORKSPACE):
         # Don't search Python cache directories
@@ -421,6 +424,12 @@ def search_files(query):
 
         for filename in files:
             filepath = os.path.join(root, filename)
+
+            # open() follows symlinks, and run_command can create them. Only
+            # read files that really live inside the workspace, otherwise a
+            # `ln -s /etc/passwd x` turns search_files into a host file reader.
+            if not Path(filepath).resolve().is_relative_to(workspace_root):
+                continue
 
             try:
                 with open(filepath, "r", encoding="utf-8") as file:
@@ -972,7 +981,8 @@ def validate_tool_call(tool_call):
 
 # ---------- MODEL ----------
 
-MODEL_NAME = "qwen2.5-coder:3b"
+MODEL_NAME = _config.model_name()
+OLLAMA_URL = _config.ollama_url()
 
 _SYSTEM_MESSAGE = {
         "role": "system",
@@ -1474,7 +1484,7 @@ messages = [_SYSTEM_MESSAGE]
 
 def ask_model():
     response = requests.post(
-        "http://localhost:11434/api/chat",
+        f"{OLLAMA_URL}/api/chat",
         json={
             "model": MODEL_NAME,
             "messages": messages,

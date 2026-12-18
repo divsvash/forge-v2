@@ -45,7 +45,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
-DB_PATH = Path(__file__).parent / "forge_memory.db"
+import config as _config
+
+DB_PATH = _config.data_dir() / "forge_memory.db"
 
 VALID_KINDS = {"fact", "assumption", "decision", "task_summary"}
 

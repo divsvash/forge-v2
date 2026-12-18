@@ -48,6 +48,9 @@ forge modes                         # list personalities
 forge mode researcher               # set the active personality (persists)
 forge runs -n 5                     # recent runs from the structured log
 forge jobs tick                     # run scheduled jobs that are due
+forge report                        # score recent runs, show what keeps failing
+forge report --learn                # ...and store lessons in project memory
+forge selftest                      # built-in benchmark cases, no model needed
 ```
 
 `forge run` exits **0 only when completion was verified**, `1` when it wasn't, `2` for bad usage and `3` for an environment problem (Ollama down, missing dependency), so it's usable in scripts and CI. To run scheduled jobs automatically, call `forge jobs tick` from cron or a systemd timer.
@@ -64,6 +67,14 @@ Flags win over environment variables, which win over defaults.
 | Workspace (the only dir the agent touches) | `--workspace` | `FORGE_WORKSPACE` | `./workspace` |
 | Model | `--model` | `FORGE_MODEL` | `qwen2.5-coder:3b` |
 | Ollama URL | | `OLLAMA_HOST` | `http://localhost:11434` |
+
+## self-evaluation
+
+`forge report` scores your recent runs from recorded evidence only (no model judges the model): 60 points for verified completion, up to 20 for tool calls that didn't fail, 10 for no redundant calls, 10 for no stall or error. An unverified run can score at most 40. It also shows per-tool error rates and whether scores are trending up or down.
+
+With `--learn`, patterns that clear a conservative bar (enough runs, a tool failing 40%+ of the time, 30%+ of runs stalling, 50%+ ending unverified) are stored in project memory as **assumptions**, not facts, and the existing memory recall puts them in front of the model on later runs. At most three are kept. When a problem stops showing up, its lesson is retired automatically; history is kept. Lessons contain only Forge-written text: error messages and tool names from tool output are never copied in, because they can carry attacker-controlled content.
+
+`forge selftest` runs the built-in benchmark cases (real tools and sandbox, scripted model) to confirm an install works. `eval_harness.py` is still what compares a baseline against a candidate implementation before you promote a change.
 
 ## security
 

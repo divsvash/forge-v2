@@ -28,6 +28,7 @@ model did not get from you.
 | Git tools | Every git call runs with `core.hooksPath=/dev/null`, `core.fsmonitor=false`, `GIT_ALLOW_PROTOCOL=https:http:ssh:git:file`, `GIT_TERMINAL_PROMPT=0`. Refs, remotes and URLs that start with `-`, contain whitespace/control characters, or use `ext::`-style transports are rejected before git sees them. |
 | Modes | `researcher`, `growth` and `github_operator` expose a tool whitelist; tools outside it are not shown to the model. |
 | Completion | A task is only reported complete when the required evidence exists. |
+| Learned lessons (`forge report --learn`) | Lessons are injected into future prompts, so they are built only from Forge-authored templates plus a tool name that matches `[a-z][a-z0-9_]{0,39}`. Tool error text and unrecognised tool names are never written to memory, so a hostile file cannot plant persistent instructions through the learning loop. |
 
 ## Phase 05 review: findings (all fixed, each pinned by a test in `test_security.py`)
 

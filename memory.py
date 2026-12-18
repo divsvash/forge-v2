@@ -223,6 +223,20 @@ def supersede(
         return new_id
 
 
+def retire(entry_id: int, db_path: Optional[Path] = None) -> None:
+    """Mark an entry no longer current WITHOUT replacing it (no new entry
+    is created). Like supersede, the row is kept for the decision history;
+    it just stops being recalled. For things that were true and no longer
+    are, as opposed to things that were replaced by a better statement."""
+    db_path = db_path if db_path is not None else DB_PATH
+    with _open(db_path) as conn:
+        cursor = conn.execute(
+            "UPDATE memory_entries SET active = 0 WHERE id = ?", (entry_id,)
+        )
+        if cursor.rowcount == 0:
+            raise ValueError(f"No memory entry with id {entry_id}")
+
+
 def recall(
     project_id: int,
     kind: Optional[str] = None,

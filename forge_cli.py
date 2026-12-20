@@ -166,6 +166,14 @@ def run_doctor(
     else:
         add("croniter", WARN, "not installed — cron schedules unavailable (pip install 'forge-agent[cron]')")
 
+    import config as _cfg
+    if _cfg.searxng_url():
+        add("web search", OK, f"SearXNG at {_cfg.searxng_url()}")
+    else:
+        add("web search", WARN,
+            "no FORGE_SEARXNG_URL: web_search falls back to scraping DuckDuckGo's HTML page "
+            "(best effort, may be bot-checked). fetch_url works either way.")
+
     if shutil.which("git"):
         add("git", OK, "found")
     else:

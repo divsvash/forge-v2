@@ -67,6 +67,29 @@ Flags win over environment variables, which win over defaults.
 | Workspace (the only dir the agent touches) | `--workspace` | `FORGE_WORKSPACE` | `./workspace` |
 | Model | `--model` | `FORGE_MODEL` | `qwen2.5-coder:3b` |
 | Ollama URL | | `OLLAMA_HOST` | `http://localhost:11434` |
+| SearXNG for `web_search` | | `FORGE_SEARXNG_URL` | unset (DuckDuckGo HTML) |
+| Hosts reachable despite private IPs | | `FORGE_WEB_ALLOW_HOSTS` | none |
+| After-web restrictions | | `FORGE_WEB_TAINT_POLICY` | `restrict` (`allow` to lift) |
+
+## web research
+
+`web_search` and `fetch_url` let Forge look things up. They are in `researcher` and `growth` modes, and available everywhere else except `github_operator`.
+
+```bash
+forge run "search the web for python unittest.mock and summarise patch.object" --mode researcher
+forge run "summarise https://docs.python.org/3/library/unittest.mock.html"
+```
+
+A web task only counts as verified if Forge actually fetched a page. Search snippets alone never do. Cite-worthy URLs come back as `final_url`.
+
+Four rules you should know (details in [SECURITY.md](SECURITY.md)):
+
+- **Public internet only.** Localhost, private networks and cloud-metadata addresses are blocked, including through redirects. To let Forge read a specific local or internal site, you (not the model) set `FORGE_WEB_ALLOW_HOSTS=localhost,docs.corp.example`.
+- **Web text is untrusted.** It arrives in a labelled block and Forge is told not to obey it.
+- **After reading the web, a run is read-only.** It can't write files, run commands, use git or schedule jobs, only read and `remember(kind="assumption")`. So research and action are separate runs: research first, then act on the saved notes. `FORGE_WEB_TAINT_POLICY=allow` removes this limit; think before you do.
+- **Forge only opens URLs it was given**: ones in your task, or ones a search or page showed it, never URLs it makes up.
+
+Search uses a [SearXNG](https://docs.searxng.org) instance if `FORGE_SEARXNG_URL` is set (recommended; enable the `json` format), otherwise it scrapes DuckDuckGo's HTML page, which is best effort. `forge doctor` tells you which you have.
 
 ## self-evaluation
 

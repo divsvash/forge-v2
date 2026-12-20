@@ -14,6 +14,9 @@ behaviour, so a plain clone behaves exactly as before:
   FORGE_WORKSPACE  directory the agent may read/write       (default: ../workspace)
   FORGE_MODEL      Ollama model tag                         (default: qwen2.5-coder:3b)
   OLLAMA_HOST      Ollama base URL                          (default: http://localhost:11434)
+  FORGE_WEB_TAINT_POLICY  restrict | allow                  (default: restrict)
+  FORGE_WEB_ALLOW_HOSTS   hosts reachable despite private IPs (default: none)
+  FORGE_SEARXNG_URL       SearXNG base URL for web_search   (default: DuckDuckGo HTML)
 
 Functions, not constants, so callers (and tests) can re-read the
 environment. Modules still bind their own module-level constants at import
@@ -50,6 +53,33 @@ def workspace_dir() -> Path:
 
 def model_name() -> str:
     return os.environ.get("FORGE_MODEL", "").strip() or DEFAULT_MODEL
+
+
+def web_taint_policy() -> str:
+    """
+    What a run may do after reading untrusted content (web pages):
+      restrict (default)  read-only tools only, plus remember(kind=assumption)
+      allow               no taint restriction (the human opts in)
+    Anything unrecognised means restrict: a typo must not weaken security.
+    """
+    value = os.environ.get("FORGE_WEB_TAINT_POLICY", "").strip().lower()
+    return "allow" if value == "allow" else "restrict"
+
+
+def web_allow_hosts() -> frozenset:
+    """
+    Hostnames the web tools may reach even though they resolve to a private
+    address (e.g. "localhost,docs.corp.example"). Set by the human only: exact
+    hostname match, no wildcards. Empty by default.
+    """
+    raw = os.environ.get("FORGE_WEB_ALLOW_HOSTS", "")
+    return frozenset(h.strip().lower().rstrip(".") for h in raw.split(",") if h.strip())
+
+
+def searxng_url() -> str | None:
+    """Base URL of a SearXNG instance for web_search (JSON format must be enabled)."""
+    raw = os.environ.get("FORGE_SEARXNG_URL", "").strip()
+    return raw.rstrip("/") or None
 
 
 def ollama_url() -> str:

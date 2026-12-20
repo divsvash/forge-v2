@@ -41,6 +41,7 @@ py-modules = [
     "scheduler",
     "selfeval",
     "transactions",
+    "webtools",
     "workflows",
 ]
 

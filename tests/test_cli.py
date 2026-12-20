@@ -125,6 +125,17 @@ class TestDoctor(unittest.TestCase):
         self.assertEqual(res["sandbox"]["status"], "warn")
         self.assertIn("NOT", res["sandbox"]["detail"])
 
+    def test_web_search_backend_is_reported(self):
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("FORGE_SEARXNG_URL", None)
+            res = _doctor(self.tmp)
+            self.assertEqual(res["web search"]["status"], "warn")
+            self.assertIn("FORGE_SEARXNG_URL", res["web search"]["detail"])
+            os.environ["FORGE_SEARXNG_URL"] = "http://localhost:8080"
+            res = _doctor(self.tmp)
+            self.assertEqual(res["web search"]["status"], "ok")
+            self.assertIn("localhost:8080", res["web search"]["detail"])
+
     def test_old_python_fails(self):
         res = _doctor(self.tmp, python_version=(3, 9, 7))
         self.assertEqual(res["python"]["status"], "fail")
